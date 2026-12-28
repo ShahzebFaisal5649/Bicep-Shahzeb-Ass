@@ -1,0 +1,18 @@
+name: Validate Bicep
+on: [push, pull_request]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the Bicep CLI
+        run: |
+          curl -sSLo /tmp/bicep https://github.com/Azure/bicep/releases/latest/download/bicep-linux-x64
+          chmod +x /tmp/bicep
+      - name: Build and lint (any warning fails)
+        run: |
+          set -o pipefail
+          /tmp/bicep build main.bicep --stdout > /dev/null 2> log.txt || { cat log.txt; exit 1; }
+          /tmp/bicep build-params main.bicepparam --stdout > /dev/null 2>> log.txt || { cat log.txt; exit 1; }
+          cat log.txt
+          ! grep -E 'Warning|Error' log.txt

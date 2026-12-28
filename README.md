@@ -1,170 +1,61 @@
-# Bicep Template Deployment Summary
+# Azure infrastructure with Bicep
 
-**Author:** Shahzeb Faisal  
-**GitHub Repository:** [Bicep-Shahzeb-Ass](https://github.com/ShahzebFaisal5649/Bicep-Shahzeb-Ass)
+Modular Bicep templates for a small two-network environment, written for a cloud computing assignment.
 
----
+> These templates are checked with the Bicep compiler and linter. They have **not** been deployed
+> from this revision, and CI never signs in to Azure.
 
-## 📄 Overview
+## Architecture
 
-This deployment automates Azure infrastructure using **Bicep templates** with the **Azure CLI**. The structure includes modular Bicep files for key resources:
-
-- Virtual Machine  
-- Virtual Network (VNet)  
-- Storage Account  
-- Monitoring  
-
----
-
-## 🚀 Deployment Workflow
-
-### ✅ 1. Azure CLI Setup
-
-```bash
-# Login to Azure
-az login
-
-# Set subscription (if needed)
-az account set --subscription "<your-subscription-id>"
+```mermaid
+flowchart LR
+  subgraph vnet1["vnet1 10.0.0.0/16"]
+    i1["infra 10.0.0.0/24<br/>vm1 + public IP"]
+    s1["storage 10.0.1.0/24"]
+  end
+  subgraph vnet2["vnet2 10.1.0.0/16"]
+    i2["infra 10.1.0.0/24<br/>vm2 + public IP"]
+    s2["storage 10.1.1.0/24"]
+  end
+  vnet1 <-->|peering| vnet2
+  st1[("Storage account 1 (ZRS)")] -->|service endpoint| s1
+  st2[("Storage account 2 (ZRS)")] -->|service endpoint| s2
+  law["Log Analytics workspace"]
+  i1 & i2 -->|Azure Monitor agent + data collection rule| law
+  st1 & st2 -->|blob diagnostics| law
 ```
 
----
+| File | Creates |
+| --- | --- |
+| `main.bicep` | Wires the modules together |
+| `network/vnet.bicep` | Network security group, two VNets, subnets, peering |
+| `compute/vm.bicep` | Two Ubuntu 22.04 VMs with NICs and public IPs |
+| `storage/storage.bicep` | Two storage accounts, denied by default, TLS 1.2, no public blobs |
+| `monitoring/monitor.bicep` | Workspace, diagnostic settings, agent and data collection rule |
 
-### ✅ 2. Resource Group Creation
+## Security choices
 
-```bash
-az group create --name rg-cs5304-shahzebfaisal5649 --location eastus
+- SSH key login only; password login is disabled.
+- No inbound SSH rule unless you give a source address range.
+- No secrets or keys in the repository.
+
+## Check
+
+```sh
+bicep build main.bicep
+bicep lint main.bicep
 ```
 
-Creates a resource group in East US for all resources.
+## Deploy
 
----
+Deploying creates billable resources (VMs, public IPs, ZRS storage, log ingestion).
 
-### ✅ 3. Bicep Template Structure
-
-| Bicep File      | Purpose                                  |
-|------------------|-------------------------------------------|
-| `main.bicep`     | Root file that links all module templates |
-| `vm.bicep`       | Deploys a Virtual Machine                 |
-| `vnet.bicep`     | Defines a Virtual Network                 |
-| `storage.bicep`  | Creates a Storage Account                 |
-| `monitor.bicep`  | Sets up Azure Monitor/Diagnostics         |
-
----
-
-### ✅ 4. Deployment Command
-
-```bash
-az deployment group create \
-  --resource-group rg-cs5304-shahzebfaisal5649 \
-  --template-file main.bicep
+```sh
+export SSH_PUBLIC_KEY="$(cat ~/.ssh/id_ed25519.pub)"
+export SSH_SOURCE_PREFIX="<your-ip>/32"   # optional
+az group create --name rg-bicep-demo --location eastus
+az deployment group what-if --resource-group rg-bicep-demo --parameters main.bicepparam
+az deployment group create  --resource-group rg-bicep-demo --parameters main.bicepparam
+# when finished
+az group delete --name rg-bicep-demo
 ```
-
-Triggers the deployment process for all modules referenced in `main.bicep`.
-
----
-
-## ⚙️ Parameters Used
-
-Each module accepts parameters passed from `main.bicep`. Example:
-
-```bicep
-module vm 'vm.bicep' = {
-  name: 'vmModule'
-  params: {
-    vmName: 'myVM'
-    adminUsername: 'azureuser'
-    adminPassword: 'Pa$$w0rd123'
-  }
-}
-```
-
-These parameters allow dynamic VM configuration.
-
----
-
-## 🔍 Validation & Visualization
-
-### View Deployed Resources:
-
-```bash
-az resource list --resource-group rg-cs5304-shahzebfaisal5649 --output table
-```
-
-### Export & Visualize via Azure Portal:
-
-1. Navigate to your **resource group**
-2. Click **"Export Template"** to download the ARM template
-3. Screenshot resource visual and exported JSON
-
-📸 Images:
-- `rg-cs5304-shahzebfaisal5649.png`
-- `AzureExportedTemplate.png`
-
----
-
-## 🧩 Challenges Faced
-
-- Debugging syntax and parameter mismatches  
-- Resource provisioning delays  
-- Correct module referencing in `main.bicep`
-
----
-
-## 🛠️ Deployment Steps
-
-### 1. Deploy Bicep Templates Using Azure CLI
-
-#### a. Subscription-level Deployment
-
-```bash
-az deployment sub create \
-  --location "eastus" \
-  --template-file main.bicep \
-  --parameters adminUsername="azureadmin" adminPasswordOrKey="YourPassword123!"
-```
-
-#### b. Resource Group-level Deployment
-
-```bash
-az deployment group create \
-  --resource-group rg-cs5304-shahzebfaisal5649 \
-  --template-file main.bicep \
-  --parameters @parameters.json
-```
-
----
-
-### 2. Parameters Used
-
-| Parameter Name       | Description                           | Example Value       |
-|----------------------|---------------------------------------|---------------------|
-| `adminUsername`      | Username for VMs                      | `azureadmin`        |
-| `adminPasswordOrKey` | Password or SSH key for authentication| `YourPassword123!`  |
-| `location`           | Azure region                          | `eastus`            |
-| `vmSize`             | Size of the VMs                       | `Standard_B1s`      |
-
-Parameters can be passed inline or stored in `parameters.json`.
-
----
-
-## 🏗️ Deployed Architecture
-
-### 🔗 1. VNet Peering
-
-Two virtual networks `vnet1` and `vnet2` are connected using **VNet peering**.
-
----
-
-### 🌐 2. Full Resource Deployment Architecture
-
-A diagram illustrates the relationships between:
-
-- Virtual Machines  
-- Virtual Networks  
-- Storage Accounts  
-- Azure Monitoring Resources  
-
----
-
-Feel free to clone the repo, test the deployment, and adapt the templates to your use case! 🚀

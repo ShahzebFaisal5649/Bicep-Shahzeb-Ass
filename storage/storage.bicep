@@ -1,63 +1,31 @@
-// Storage Module
-param location string = resourceGroup().location
-param vnet1Name string
-param vnet2Name string
-param storageAccount1Name string = 'storage${uniqueString(resourceGroup().id)}1'
-param storageAccount2Name string = 'storage${uniqueString(resourceGroup().id)}2'
+// Zone redundant storage accounts, each reachable only from its own subnet.
+param location string
+param accountNames array
+param subnetIds array
 
-// Get subnet references from existing VNETs
-resource vnet1 'Microsoft.Network/virtualNetworks@2022-07-01' existing = {
-  name: vnet1Name
-}
-
-resource vnet2 'Microsoft.Network/virtualNetworks@2022-07-01' existing = {
-  name: vnet2Name
-}
-
-// Storage Account 1 in VNET1's storage subnet (ZRS)
-resource storageAccount1 'Microsoft.Storage/storageAccounts@2022-09-01' = {
-  name: storageAccount1Name
-  location: location
-  sku: {
-    name: 'Standard_ZRS'  // Zone-redundant storage
-  }
-  kind: 'StorageV2'
-  properties: {
-    accessTier: 'Hot'
-    supportsHttpsTrafficOnly: true
-    networkAcls: {
-      bypass: 'AzureServices'
-      defaultAction: 'Deny'
-      virtualNetworkRules: [
-        {
-          id: '${vnet1.id}/subnets/storage'
-          action: 'Allow'
-        }
-      ]
+resource accounts 'Microsoft.Storage/storageAccounts@2023-05-01' = [
+  for (name, i) in accountNames: {
+    name: name
+    location: location
+    sku: {
+      name: 'Standard_ZRS'
+    }
+    kind: 'StorageV2'
+    properties: {
+      accessTier: 'Hot'
+      supportsHttpsTrafficOnly: true
+      minimumTlsVersion: 'TLS1_2'
+      allowBlobPublicAccess: false
+      networkAcls: {
+        bypass: 'AzureServices'
+        defaultAction: 'Deny'
+        virtualNetworkRules: [
+          {
+            id: subnetIds[i]
+            action: 'Allow'
+          }
+        ]
+      }
     }
   }
-}
-
-// Storage Account 2 in VNET2's storage subnet (ZRS)
-resource storageAccount2 'Microsoft.Storage/storageAccounts@2022-09-01' = {
-  name: storageAccount2Name
-  location: location
-  sku: {
-    name: 'Standard_ZRS'  // Zone-redundant storage
-  }
-  kind: 'StorageV2'
-  properties: {
-    accessTier: 'Hot'
-    supportsHttpsTrafficOnly: true
-    networkAcls: {
-      bypass: 'AzureServices'
-      defaultAction: 'Deny'
-      virtualNetworkRules: [
-        {
-          id: '${vnet2.id}/subnets/storage'
-          action: 'Allow'
-        }
-      ]
-    }
-  }
-}
+]

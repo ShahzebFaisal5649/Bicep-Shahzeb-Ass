@@ -1,73 +1,63 @@
-// Main Bicep Deployment File
+// Entry point: two peered VNets, one VM and one storage account in each, plus monitoring.
 targetScope = 'resourceGroup'
 
-// Parameters
 param location string = resourceGroup().location
-@secure()
-param adminPassword string
+param adminUsername string = 'azureuser'
+@description('SSH public key for the VM administrator.')
+param sshPublicKey string
+@description('CIDR allowed to SSH in, for example 203.0.113.7/32. Empty keeps SSH closed.')
+param sshSourceAddressPrefix string = ''
+param vmSize string = 'Standard_B2s'
 
-// Unique names based on resource group ID
-var uniqueSuffix = uniqueString(resourceGroup().id)
-var vnet1Name = 'vnet1'
-var vnet2Name = 'vnet2'
-var vm1Name = 'vm1'
-var vm2Name = 'vm2'
-var storageAccount1Name = 'storage${uniqueSuffix}1'
-var storageAccount2Name = 'storage${uniqueSuffix}2'
+var networks = [
+  { name: 'vnet1', addressPrefix: '10.0.0.0/16', infraPrefix: '10.0.0.0/24', storagePrefix: '10.0.1.0/24' }
+  { name: 'vnet2', addressPrefix: '10.1.0.0/16', infraPrefix: '10.1.0.0/24', storagePrefix: '10.1.1.0/24' }
+]
+var vmNames = ['vm1', 'vm2']
+var storageNames = [
+  'st${uniqueString(resourceGroup().id)}1'
+  'st${uniqueString(resourceGroup().id)}2'
+]
 
-// 1. Deploy VNETs and configure peering
-module networkModule './network/vnet.bicep' = {
-  name: 'networkDeployment'
+module network './network/vnet.bicep' = {
+  name: 'network'
   params: {
     location: location
-    vnet1Name: vnet1Name
-    vnet2Name: vnet2Name
+    networks: networks
+    sshSourceAddressPrefix: sshSourceAddressPrefix
   }
 }
 
-// 2. Deploy VMs in each VNET's infra subnet
-module computeModule './compute/vm.bicep' = {
-  name: 'computeDeployment'
+module compute './compute/vm.bicep' = {
+  name: 'compute'
   params: {
     location: location
-    adminPasswordOrKey: adminPassword
-    vnet1Name: vnet1Name
-    vnet2Name: vnet2Name
-    vm1Name: vm1Name
-    vm2Name: vm2Name
+    subnetIds: network.outputs.infraSubnetIds
+    vmNames: vmNames
+    adminUsername: adminUsername
+    sshPublicKey: sshPublicKey
+    vmSize: vmSize
   }
-  dependsOn: [
-    networkModule
-  ]
 }
 
-// 3. Deploy Storage Accounts in each VNET's storage subnet
-module storageModule './storage/storage.bicep' = {
-  name: 'storageDeployment'
+module storage './storage/storage.bicep' = {
+  name: 'storage'
   params: {
     location: location
-    vnet1Name: vnet1Name
-    vnet2Name: vnet2Name
-    storageAccount1Name: storageAccount1Name
-    storageAccount2Name: storageAccount2Name
+    accountNames: storageNames
+    subnetIds: network.outputs.storageSubnetIds
   }
-  dependsOn: [
-    networkModule
-  ]
 }
 
-// 4. Enable Azure Monitor for all resources
-module monitorModule './monitoring/monitor.bicep' = {
-  name: 'monitorDeployment'
+module monitoring './monitoring/monitor.bicep' = {
+  name: 'monitoring'
   params: {
     location: location
-    vm1Name: vm1Name
-    vm2Name: vm2Name
-    storageAccount1Name: storageAccount1Name
-    storageAccount2Name: storageAccount2Name
+    vmNames: vmNames
+    storageAccountNames: storageNames
   }
   dependsOn: [
-    computeModule
-    storageModule
+    compute
+    storage
   ]
 }
