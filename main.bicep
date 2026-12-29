@@ -9,6 +9,13 @@ type networkConfig = {
   storagePrefix: string
 }
 
+@description('An extra inbound allow rule on the network security group.')
+type inboundRule = {
+  name: string
+  port: string
+  source: string
+}
+
 @description('Region for every resource.')
 param location string = resourceGroup().location
 
@@ -49,6 +56,20 @@ param enableMonitoring bool = true
 @maxValue(730)
 param logRetentionDays int = 30
 
+@description('Put a NAT gateway on each infra subnet so VMs have a fixed, outbound-only route to the internet.')
+param deployNatGateway bool = false
+
+@description('Let each VM subnet reach the storage account in its own network. Off keeps storage reachable from the storage subnet only.')
+param allowVmStorageAccess bool = false
+
+@description('Extra inbound ports to open, for example HTTPS. Empty adds no rules.')
+@maxLength(10)
+param inboundRules inboundRule[] = []
+
+@description('Daily VM shutdown time in UTC as HHMM, for example 1900. Empty leaves the VMs running.')
+@maxLength(4)
+param autoShutdownTime string = ''
+
 @description('Tags applied to every resource that supports them.')
 param tags object = {}
 
@@ -61,6 +82,9 @@ module network './network/vnet.bicep' = {
     location: location
     networks: networks
     sshSourceAddressPrefix: sshSourceAddressPrefix
+    inboundRules: inboundRules
+    deployNatGateway: deployNatGateway
+    allowVmStorageAccess: allowVmStorageAccess
     tags: tags
   }
 }
@@ -75,6 +99,7 @@ module compute './compute/vm.bicep' = {
     sshPublicKey: sshPublicKey
     vmSize: vmSize
     deployPublicIps: deployPublicIps
+    autoShutdownTime: autoShutdownTime
     tags: tags
   }
 }
@@ -85,6 +110,7 @@ module storage './storage/storage.bicep' = {
     location: location
     accountNames: storageNames
     subnetIds: network.outputs.storageSubnetIds
+    vmSubnetIds: allowVmStorageAccess ? network.outputs.infraSubnetIds : []
     skuName: storageSku
     tags: tags
   }

@@ -17,6 +17,33 @@ const inside = (a, b) => a.first >= b.first && a.last <= b.last;
 
 export const PUBLIC_KEY = /^(ssh-rsa|ssh-ed25519) [A-Za-z0-9+/]+={0,3}( [^\r\n]*)?$/;
 
+export const RULE_SOURCES = ['*', 'Internet', 'VirtualNetwork'];
+
+export function portRange(text) {
+  const m = /^(\d{1,5})(?:-(\d{1,5}))?$/.exec(String(text).trim());
+  if (!m) return null;
+  const from = Number(m[1]), to = Number(m[2] ?? m[1]);
+  return from >= 1 && to <= 65535 && from <= to ? { from, to } : null;
+}
+
+const has = (list, keys) => list.every(n => keys.every(k => typeof n?.[k] === 'string'));
+// Whether a value read from a file, a link or storage has the shape the template expects.
+export function fits(name, value, fallback) {
+  if (value === undefined || value === null || typeof value !== typeof fallback || Array.isArray(value) !== Array.isArray(fallback)) return false;
+  if (name === 'networks') return value.length >= 1 && value.length <= 4 && has(value, ['name', 'addressPrefix', 'infraPrefix', 'storagePrefix']);
+  if (name === 'inboundRules') return value.length <= 10 && has(value, ['name', 'port', 'source']);
+  if (name === 'tags') return Object.values(value).every(v => typeof v === 'string');
+  return true;
+}
+
+// Values saved by an older version, or typed into a link, keep the defaults wherever they do not fit.
+export function adopt(template, saved) {
+  const next = defaults(template);
+  if (!saved || typeof saved !== 'object') return next;
+  for (const [name, fallback] of Object.entries(next)) if (fits(name, saved[name], fallback)) next[name] = structuredClone(saved[name]);
+  return next;
+}
+
 export function defaults(template) {
   return Object.fromEntries(Object.entries(template.parameters).map(([name, def]) => {
     const v = def.defaultValue;
@@ -62,6 +89,18 @@ export function validate(values) {
   parsed.forEach((a, i) => parsed.slice(0, i).forEach((b, j) => {
     if (a && b && overlaps(a, b)) bad(`networks.${i}.addressPrefix`, `Overlaps ${nets[j].name}. Peered networks cannot share addresses.`);
   }));
+  const rules = values.inboundRules || [];
+  if (rules.length > 10) bad('inboundRules', 'Ten extra rules at most.');
+  rules.forEach((r, i) => {
+    const at = `inboundRules.${i}`;
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,60}$/.test(r.name)) bad(`${at}.name`, 'Use letters, numbers, dashes or underscores.');
+    else if (r.name.toLowerCase() === 'ssh' || rules.findIndex(o => o.name.toLowerCase() === r.name.toLowerCase()) !== i) bad(`${at}.name`, 'Each rule needs its own name, other than "ssh".');
+    if (!portRange(r.port)) bad(`${at}.port`, 'A port from 1 to 65535, or a range like 8000-8100.');
+    const range = cidr(r.source);
+    if (!RULE_SOURCES.includes(r.source) && !(range && range.exact)) bad(`${at}.source`, 'Write a range like 203.0.113.0/24, or Internet.');
+  });
+  const stop = values.autoShutdownTime || '';
+  if (stop && !/^([01]\d|2[0-3])[0-5]\d$/.test(stop)) bad('autoShutdownTime', 'Four digits, 24-hour UTC, for example 1900.');
   for (const [k, v] of Object.entries(values.tags)) {
     if (!k || k.length > 512 || /[<>%&\\?/]/.test(k) || String(v).length > 256) bad('tags', `"${k}" is not a valid tag.`);
   }
@@ -142,10 +181,7 @@ export function fromBicepparam(template, text) {
     if (!(name in values)) { skipped.push(name); continue; }
     try {
       const v = value(0);
-      const want = values[name];
-      const same = Array.isArray(want) ? Array.isArray(v) : typeof want === typeof v;
-      if (!same) { skipped.push(name); continue; }
-      if (name === 'networks' && (v.length < 1 || v.length > 4 || v.some(n => ['name', 'addressPrefix', 'infraPrefix', 'storagePrefix'].some(k => typeof n?.[k] !== 'string')))) { skipped.push(name); continue; }
+      if (!fits(name, v, values[name])) { skipped.push(name); continue; }
       values[name] = v;
       found++;
       lines.lastIndex = i;

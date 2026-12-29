@@ -7,6 +7,7 @@ param adminUsername string
 param sshPublicKey string
 param vmSize string
 param deployPublicIps bool = true
+param autoShutdownTime string = ''
 param tags object = {}
 
 resource publicIps 'Microsoft.Network/publicIPAddresses@2023-11-01' = [
@@ -97,6 +98,27 @@ resource vms 'Microsoft.Compute/virtualMachines@2024-03-01' = [
           }
         ]
       }
+    }
+  }
+]
+
+// Stops and deallocates each VM once a day, so it is not billed overnight.
+resource shutdowns 'Microsoft.DevTestLab/schedules@2018-09-15' = [
+  for (name, i) in vmNames: if (!empty(autoShutdownTime)) {
+    name: 'shutdown-computevm-${name}'
+    location: location
+    tags: tags
+    properties: {
+      status: 'Enabled'
+      taskType: 'ComputeVmShutdownTask'
+      dailyRecurrence: {
+        time: autoShutdownTime
+      }
+      timeZoneId: 'UTC'
+      notificationSettings: {
+        status: 'Disabled'
+      }
+      targetResourceId: vms[i].id
     }
   }
 ]

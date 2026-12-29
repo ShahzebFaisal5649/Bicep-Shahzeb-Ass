@@ -77,7 +77,7 @@ test('bad settings are refused', () => {
   assert.equal(cidr('10.0.0.0/33'), null);
 });
 
-const changed = () => ({ ...base(), networks: [net(3), net(4)], deployPublicIps: false, storageSku: 'Standard_GRS', logRetentionDays: 90,
+const changed = () => ({ ...base(), deployNatGateway: true, allowVmStorageAccess: true, autoShutdownTime: '1900', inboundRules: [{ name: 'https', port: '443', source: 'Internet' }], networks: [net(3), net(4)], deployPublicIps: false, storageSku: 'Standard_GRS', logRetentionDays: 90,
   tags: { env: 'test', 'cost centre': "o'brien ${x} \\ end" }, sshSourceAddressPrefix: '203.0.113.7/32' });
 
 test('a parameter file round trips', () => {
@@ -103,4 +103,74 @@ test('the Bicep compiler accepts the files the planner writes', { skip: !process
       for (const [name, p] of Object.entries(params)) assert.deepEqual(p.value, values[name], name);
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+const { reach } = await import('../public/js/reach.js');
+const { replan, layout } = await import('../public/js/ipam.js');
+const { diffResources } = await import('../public/js/diff.js');
+const { adopt } = await import('../public/js/params.js');
+
+const ask = (change, from, to, port = 22, sourceIp = '') => {
+  const resources = run(change);
+  const name = id => id.startsWith('store') ? `store:${resources.filter(r => r.type === 'Microsoft.Storage/storageAccounts')[Number(id.slice(5)) - 1].name}` : id;
+  return reach(resources, { from, to: name(to), port, sourceIp }).verdict;
+};
+
+test('new options create their resources and nothing changes while they are off', () => {
+  assert.equal(count(run(), 'Microsoft.Network/natGateways'), 0);
+  assert.equal(count(run(), 'Microsoft.DevTestLab/schedules'), 0);
+  const r = run({ deployNatGateway: true, autoShutdownTime: '1900', allowVmStorageAccess: true, inboundRules: [{ name: 'https', port: '443', source: 'Internet' }] });
+  assert.equal(count(r, 'Microsoft.Network/natGateways'), 2);
+  assert.equal(count(r, 'Microsoft.Network/publicIPAddresses'), 4);
+  assert.equal(count(r, 'Microsoft.DevTestLab/schedules'), 2);
+  const vnet = r.find(x => x.name === 'vnet2' && x.type === 'Microsoft.Network/virtualNetworks');
+  assert.match(vnet.properties.subnets[0].properties.natGateway.id, /natGateways\/vnet2-nat$/);
+  assert.equal(vnet.properties.subnets[0].properties.serviceEndpoints[0].service, 'Microsoft.Storage');
+  const rule = r.find(x => x.type === 'Microsoft.Network/networkSecurityGroups').properties.securityRules[0];
+  assert.deepEqual([rule.name, rule.properties.priority, rule.properties.destinationPortRange], ['allow-https', 1100, '443']);
+  for (const a of r.filter(x => x.type === 'Microsoft.Storage/storageAccounts')) assert.equal(a.properties.networkAcls.virtualNetworkRules.length, 2);
+});
+
+test('reachability follows addresses, rules, peering and the storage firewall', () => {
+  const https = { inboundRules: [{ name: 'https', port: '443', source: '203.0.113.0/24' }] };
+  assert.equal(ask({}, 'internet', 'vm:vm1'), 'blocked');
+  assert.equal(ask(https, 'internet', 'vm:vm1', 443, '203.0.113.9'), 'allowed');
+  assert.equal(ask(https, 'internet', 'vm:vm1', 443, '198.51.100.9'), 'blocked');
+  assert.equal(ask({ ...https, deployPublicIps: false }, 'internet', 'vm:vm1', 443, '203.0.113.9'), 'blocked');
+  assert.equal(ask({}, 'vm:vm1', 'vm:vm2'), 'allowed');
+  assert.equal(ask({}, 'vm:vm1', 'store1'), 'blocked');
+  assert.equal(ask({ allowVmStorageAccess: true }, 'vm:vm1', 'store1'), 'allowed');
+  assert.equal(ask({ allowVmStorageAccess: true }, 'vm:vm1', 'store2'), 'blocked');
+  assert.equal(ask({}, 'internet', 'store1'), 'blocked');
+  assert.equal(ask({ deployPublicIps: false }, 'vm:vm1', 'internet'), 'unsure');
+  assert.equal(ask({ deployPublicIps: false, deployNatGateway: true }, 'vm:vm1', 'internet'), 'allowed');
+  assert.equal(ask({}, 'internet', 'vm:vm1', 22, 'not an address'), 'unsure');
+});
+
+test('bad rules and shutdown times are refused, open admin ports are flagged', () => {
+  const fields = change => validate({ ...base(), ...change }).map(e => e.field);
+  assert.deepEqual(fields({ inboundRules: [{ name: 'ssh', port: '0', source: 'everyone' }] }), ['inboundRules.0.name', 'inboundRules.0.port', 'inboundRules.0.source']);
+  assert.deepEqual(fields({ autoShutdownTime: '2460' }), ['autoShutdownTime']);
+  const checks = securityChecks(run({ inboundRules: [{ name: 'db', port: '3300-3310', source: 'Internet' }] }));
+  assert.ok(checks.some(c => c.level === 'high' && c.title === 'Port 3306 is open to the internet'));
+});
+
+test('address planning', () => {
+  const nets = replan([net(5), net(6)], 26);
+  assert.deepEqual(nets.map(n => n.storagePrefix), ['10.0.0.64/26', '10.1.0.64/26']);
+  assert.equal(validate({ ...base(), networks: nets }).length, 0);
+  const plan = layout(net(0));
+  assert.equal(plan.next, '10.0.2.0/24');
+  assert.equal(plan.free, 65536 - 512);
+  assert.equal(plan.parts[0].usable, 251);
+  assert.equal(layout({ addressPrefix: '10.0.0.0/23', infraPrefix: '10.0.0.0/24', storagePrefix: '10.0.1.0/24' }).next, null);
+});
+
+test('comparing designs and reading saved values', () => {
+  const d = diffResources(run(), run({ deployPublicIps: false, storageSku: 'Standard_LRS' }));
+  assert.equal(d.removed.length, 2);
+  assert.ok(d.changed.some(c => c.fields.some(f => f.path === 'sku.name' && f.to === 'Standard_LRS')));
+  assert.deepEqual(diffResources(run(), run()), { added: [], removed: [], changed: [] });
+  const read = adopt(template, { networks: 'no', inboundRules: [{ name: 1 }], vmSize: 'Standard_B2ms', tags: { a: 1 }, extra: true });
+  assert.deepEqual(read, { ...defaults(template), vmSize: 'Standard_B2ms' });
 });

@@ -1,2 +1,6 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+*.hdr binary
+*.woff2 binary
+*.jpg binary
+*.pdf binary

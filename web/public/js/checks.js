@@ -1,5 +1,5 @@
 // Security checks and cost notes, run over the resources the templates would create.
-import { cidr } from './params.js';
+import { cidr, portRange } from './params.js';
 
 const of = (resources, type) => resources.filter(r => r.type === type);
 const names = list => list.map(r => r.name).join(', ');
@@ -16,6 +16,15 @@ export function securityChecks(resources) {
     if (['*', 'Internet'].includes(source) || range?.bits === 0) add('high', 'SSH is open to the whole internet', `Port 22 accepts connections from ${source}. Limit it to your own address.`);
     else if (range && range.bits < 24) add('warn', 'SSH is open to a wide range', `${source} covers ${(2 ** (32 - range.bits)).toLocaleString('en-US')} addresses. A /32 is one address.`);
     else add('pass', 'SSH is limited to a source range', `Port 22 accepts connections from ${source} only.`);
+  }
+
+  for (const rule of rules.filter(r => r.name !== 'allow-ssh' && r.properties.access === 'Allow')) {
+    const { sourceAddressPrefix: source, destinationPortRange: port } = rule.properties;
+    const range = portRange(port), open = ['*', 'Internet'].includes(source) || cidr(source)?.bits === 0;
+    const admin = range && [22, 3389, 1433, 3306, 5432, 27017, 6379].find(p => p >= range.from && p <= range.to);
+    if (admin && open) add('high', `Port ${admin} is open to the internet`, `Rule ${rule.name} accepts ${port} from ${source}.`);
+    else if (open && !['80', '443'].includes(port)) add('warn', `Rule ${rule.name} is open to the internet`, `Port ${port} accepts connections from ${source}. Narrow the source if it is not a public service.`);
+    else add('info', `Inbound port ${port} is allowed`, `Rule ${rule.name}, from ${source}.`);
   }
 
   const vms = of(resources, 'Microsoft.Compute/virtualMachines');
@@ -41,9 +50,14 @@ export function securityChecks(resources) {
   }
   if (accounts.some(a => a.sku.name === 'Standard_LRS')) add('warn', 'Storage is kept in one data centre', 'Standard_LRS survives a disk failure, not the loss of a zone.');
 
-  const ips = of(resources, 'Microsoft.Network/publicIPAddresses');
-  if (ips.length) add('info', `${ips.length} public IP address${ips.length > 1 ? 'es' : ''}`, 'Each VM can be addressed from the internet. Only rules in the security group decide what gets in.');
-  else if (vms.length) add('warn', 'VMs may have no outbound internet', 'Without a public IP, add a NAT gateway or similar if the VMs must download updates or send monitoring data. Newer virtual networks have no default outbound access.');
+  const attached = of(resources, 'Microsoft.Network/networkInterfaces').filter(n => n.properties.ipConfigurations[0].properties.publicIPAddress).length;
+  const nat = of(resources, 'Microsoft.Network/natGateways').length;
+  if (attached) add('info', `${attached} VM${attached > 1 ? 's have' : ' has'} a public IP address`, 'Each can be addressed from the internet. Only rules in the security group decide what gets in.');
+  else if (vms.length && !nat) add('warn', 'VMs may have no outbound internet', 'Without a public IP, add a NAT gateway if the VMs must download updates or send monitoring data. Newer virtual networks have no default outbound access.');
+  if (nat) add('pass', 'Outbound traffic goes through a NAT gateway', 'VMs share a fixed outbound address and nothing can open a connection in through it.');
+  else if (vms.length && attached) add('info', 'No NAT gateway', 'Outbound traffic leaves through each VM\'s own public IP address.');
+  if (vms.length && !of(resources, 'Microsoft.DevTestLab/schedules').length) add('info', 'VMs run around the clock', 'Set a daily shutdown time if they are only needed in working hours.');
+  if (accounts.length && accounts.every(a => (a.properties.networkAcls.virtualNetworkRules || []).length < 2)) add('info', 'The VMs cannot reach the storage accounts', 'Only the storage subnet is allowed in, and no VM is in it. Turn on storage access for VMs if they need it.');
 
   if (of(resources, 'Microsoft.OperationalInsights/workspaces').length) add('pass', 'Logs and metrics are collected', 'VMs and blob storage send data to a Log Analytics workspace.');
   else add('warn', 'Monitoring is off', 'Nothing records sign-ins, storage access or performance.');
@@ -66,6 +80,8 @@ const COSTS = {
   'Microsoft.Insights/dataCollectionRules': ['Feeds logs', 'No charge itself; what it collects is billed by the workspace.'],
   'Microsoft.Insights/dataCollectionRuleAssociations': ['No charge', 'Links a rule to a VM.'],
   'Microsoft.Compute/virtualMachines/extensions': ['No charge', 'The monitoring agent is free; its data is not.'],
+  'Microsoft.Network/natGateways': ['Hourly', 'Charged for each hour the gateway exists and for each gigabyte it processes.'],
+  'Microsoft.DevTestLab/schedules': ['No charge', 'Deallocates the VM daily, which stops its hourly charge until you start it again.'],
 };
 const RANK = ['Main cost', 'Hourly', 'Usage', 'Traffic', 'Feeds logs', 'No charge'];
 export function costNotes(resources) {

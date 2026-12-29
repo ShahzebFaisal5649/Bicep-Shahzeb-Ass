@@ -145,7 +145,7 @@ function evaluateDeployment(template, given, out, module) {
     let result = { skipped: true, outputs: {} };
     if (res.condition === undefined || ev(res.condition)) {
       const name = ev(res.name);
-      const inner = Object.fromEntries(Object.entries(res.properties.parameters || {}).map(([k, p]) => [k, expand(p.value)]));
+      const inner = Object.fromEntries(Object.entries(res.properties.parameters || {}).map(([k, p]) => [k, expand(p).value]));
       result = { outputs: evaluateDeployment(res.properties.template, inner, out, name) };
     }
     modules.set(key, result);
