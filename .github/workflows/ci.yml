@@ -1,18 +1,30 @@
-name: Validate Bicep
+name: Validate
 on: [push, pull_request]
+env:
+  # Pinned so that the compiled template in web/public/data is reproducible.
+  BICEP_VERSION: v0.50.24
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Install the Bicep CLI
         run: |
-          curl -sSLo /tmp/bicep https://github.com/Azure/bicep/releases/latest/download/bicep-linux-x64
-          chmod +x /tmp/bicep
+          curl -fsSLo "$RUNNER_TEMP/bicep" "https://github.com/Azure/bicep/releases/download/$BICEP_VERSION/bicep-linux-x64"
+          chmod +x "$RUNNER_TEMP/bicep"
+          echo "BICEP=$RUNNER_TEMP/bicep" >> "$GITHUB_ENV"
       - name: Build and lint (any warning fails)
         run: |
-          set -o pipefail
-          /tmp/bicep build main.bicep --stdout > /dev/null 2> log.txt || { cat log.txt; exit 1; }
-          /tmp/bicep build-params main.bicepparam --stdout > /dev/null 2>> log.txt || { cat log.txt; exit 1; }
+          "$BICEP" build main.bicep --stdout > /dev/null 2> log.txt || { cat log.txt; exit 1; }
+          "$BICEP" lint main.bicep >> log.txt 2>&1 || { cat log.txt; exit 1; }
+          "$BICEP" build-params main.bicepparam --stdout > /dev/null 2>> log.txt || { cat log.txt; exit 1; }
           cat log.txt
           ! grep -E 'Warning|Error' log.txt
+      - name: Planner is built from the current templates
+        run: node web/scripts/build-template.mjs --check
+      - name: Planner tests
+        working-directory: web
+        run: npm test

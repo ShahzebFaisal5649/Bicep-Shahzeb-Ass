@@ -1,12 +1,14 @@
-// Two peered virtual networks, each with an 'infra' and a 'storage' subnet.
+// Fully peered virtual networks, each with an 'infra' and a 'storage' subnet.
 param location string
 param networks array
 @description('CIDR allowed to reach the VMs over SSH. Empty means no inbound SSH rule at all.')
 param sshSourceAddressPrefix string = ''
+param tags object = {}
 
 resource nsg 'Microsoft.Network/networkSecurityGroups@2023-11-01' = {
   name: 'nsg-infra'
   location: location
+  tags: tags
   properties: {
     securityRules: empty(sshSourceAddressPrefix)
       ? []
@@ -32,6 +34,7 @@ resource vnets 'Microsoft.Network/virtualNetworks@2023-11-01' = [
   for net in networks: {
     name: net.name
     location: location
+    tags: tags
     properties: {
       addressSpace: {
         addressPrefixes: [net.addressPrefix]
@@ -50,6 +53,9 @@ resource vnets 'Microsoft.Network/virtualNetworks@2023-11-01' = [
           name: 'storage'
           properties: {
             addressPrefix: net.storagePrefix
+            networkSecurityGroup: {
+              id: nsg.id
+            }
             serviceEndpoints: [
               {
                 service: 'Microsoft.Storage'
@@ -62,20 +68,22 @@ resource vnets 'Microsoft.Network/virtualNetworks@2023-11-01' = [
   }
 ]
 
-// Peering is one directional, so create both directions.
+// Peering is one directional, so create one for every ordered pair of networks. Azure allows one
+// peering change on a network at a time, so they are created one by one.
+@batchSize(1)
 resource peerings 'Microsoft.Network/virtualNetworks/virtualNetworkPeerings@2023-11-01' = [
-  for i in range(0, 2): {
-    parent: vnets[i]
-    name: 'peering-to-${networks[1 - i].name}'
+  for i in range(0, length(networks) * (length(networks) - 1)): {
+    parent: vnets[i / (length(networks) - 1)]
+    name: 'peering-to-${networks[i % (length(networks) - 1) < i / (length(networks) - 1) ? i % (length(networks) - 1) : i % (length(networks) - 1) + 1].name}'
     properties: {
       allowVirtualNetworkAccess: true
       allowForwardedTraffic: true
       remoteVirtualNetwork: {
-        id: vnets[1 - i].id
+        id: vnets[i % (length(networks) - 1) < i / (length(networks) - 1) ? i % (length(networks) - 1) : i % (length(networks) - 1) + 1].id
       }
     }
   }
 ]
 
-output infraSubnetIds array = [for i in range(0, 2): '${vnets[i].id}/subnets/infra']
-output storageSubnetIds array = [for i in range(0, 2): '${vnets[i].id}/subnets/storage']
+output infraSubnetIds array = [for i in range(0, length(networks)): '${vnets[i].id}/subnets/infra']
+output storageSubnetIds array = [for i in range(0, length(networks)): '${vnets[i].id}/subnets/storage']

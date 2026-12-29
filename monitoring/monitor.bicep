@@ -2,16 +2,19 @@
 param location string
 param vmNames array
 param storageAccountNames array
+param retentionInDays int = 30
+param tags object = {}
 param workspaceName string = 'law-${uniqueString(resourceGroup().id)}'
 
 resource workspace 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
   name: workspaceName
   location: location
+  tags: tags
   properties: {
     sku: {
       name: 'PerGB2018'
     }
-    retentionInDays: 30
+    retentionInDays: retentionInDays
   }
 }
 
@@ -76,6 +79,7 @@ resource blobDiagnostics 'Microsoft.Insights/diagnosticSettings@2021-05-01-previ
 resource rule 'Microsoft.Insights/dataCollectionRules@2022-06-01' = {
   name: 'dcr-linux'
   location: location
+  tags: tags
   kind: 'Linux'
   properties: {
     dataSources: {
@@ -122,6 +126,7 @@ resource agents 'Microsoft.Compute/virtualMachines/extensions@2024-03-01' = [
     parent: vms[i]
     name: 'AzureMonitorLinuxAgent'
     location: location
+    tags: tags
     properties: {
       publisher: 'Microsoft.Azure.Monitor'
       type: 'AzureMonitorLinuxAgent'

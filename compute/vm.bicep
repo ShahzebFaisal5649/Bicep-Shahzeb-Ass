@@ -6,11 +6,14 @@ param adminUsername string
 @description('SSH public key, for example the contents of id_ed25519.pub.')
 param sshPublicKey string
 param vmSize string
+param deployPublicIps bool = true
+param tags object = {}
 
 resource publicIps 'Microsoft.Network/publicIPAddresses@2023-11-01' = [
-  for name in vmNames: {
+  for name in vmNames: if (deployPublicIps) {
     name: '${name}-pip'
     location: location
+    tags: tags
     sku: {
       name: 'Standard'
     }
@@ -24,6 +27,7 @@ resource nics 'Microsoft.Network/networkInterfaces@2023-11-01' = [
   for (name, i) in vmNames: {
     name: '${name}-nic'
     location: location
+    tags: tags
     properties: {
       ipConfigurations: [
         {
@@ -33,9 +37,11 @@ resource nics 'Microsoft.Network/networkInterfaces@2023-11-01' = [
             subnet: {
               id: subnetIds[i]
             }
-            publicIPAddress: {
-              id: publicIps[i].id
-            }
+            publicIPAddress: deployPublicIps
+              ? {
+                  id: publicIps[i].id
+                }
+              : null
           }
         }
       ]
@@ -47,6 +53,7 @@ resource vms 'Microsoft.Compute/virtualMachines@2024-03-01' = [
   for (name, i) in vmNames: {
     name: name
     location: location
+    tags: tags
     identity: {
       type: 'SystemAssigned' // used by the Azure Monitor agent
     }

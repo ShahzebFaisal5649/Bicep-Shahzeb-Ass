@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bicep Planner: see and configure an Azure network before you deploy it</title>
+<meta name="description" content="A planner for a set of Azure Bicep templates: 3D topology, parameter editor, security checks and a .bicepparam file to deploy with. No Azure sign-in.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<header class="top">
+  <h1><i aria-hidden="true"></i>Bicep Planner</h1>
+  <p>Shape the templates, see what they create, take the parameter file. No Azure sign-in.</p>
+  <nav>
+    <button type="button" class="btn" id="share">Copy link</button>
+    <button type="button" class="btn" id="about-open">About</button>
+  </nav>
+</header>
+<main id="app">
+  <form id="params" aria-label="Template parameters" novalidate></form>
+  <section id="view" aria-label="Topology">
+    <div class="view-tools">
+      <span id="summary" aria-live="polite"></span>
+      <span class="buttons">
+        <button type="button" class="chip" id="top-view" aria-pressed="false">Plan view</button>
+        <button type="button" class="chip" id="reset-view">Recentre</button>
+      </span>
+    </div>
+    <div id="stage"></div>
+    <p id="hint">Drag to turn, scroll or pinch to zoom, select a part to inspect it.</p>
+    <p id="blocked" role="alert" hidden></p>
+  </section>
+  <section id="panel" aria-label="Details">
+    <div id="tabs" role="tablist"></div>
+    <div id="tabpanel" role="tabpanel" tabindex="0"></div>
+  </section>
+</main>
+<dialog id="about">
+  <h2>What this is</h2>
+  <p>A planner for the Bicep templates in this project. It reads the compiled templates, works out which resources your parameters produce and draws them.</p>
+  <p>It runs entirely in your browser. It does not sign in to Azure, ask for credentials, or deploy anything. Your settings are saved on this device; the SSH key is never put in shared links.</p>
+  <p>The checks and cost notes are rough guidance, not an audit or a quote. Azure validates the deployment itself: run <code>what-if</code> first.</p>
+  <p><a href="https://github.com/ShahzebFaisal5649/Bicep-Shahzeb-Ass" rel="noreferrer">Template source</a></p>
+  <form method="dialog"><button class="btn">Close</button></form>
+</dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<noscript><p>Bicep Planner needs JavaScript.</p></noscript>
+<script type="module" src="/js/app.js"></script>
+</body>
+</html>

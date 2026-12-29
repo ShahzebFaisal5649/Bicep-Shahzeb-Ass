@@ -1,0 +1,12 @@
+{
+  "name": "bicep-planner",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node scripts/serve.mjs",
+    "template": "node scripts/build-template.mjs",
+    "test": "node --test tests/*.test.js"
+  }
+}
