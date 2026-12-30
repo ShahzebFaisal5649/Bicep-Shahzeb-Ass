@@ -102,6 +102,7 @@ button.tag:hover { border-color:var(--cyan); }
 #tabpanel { overflow:auto; padding:14px 18px 48px; flex:1; scrollbar-width:thin; scrollbar-color:var(--line) transparent; }
 .enter { animation:rise .3s; }
 .note { color:var(--muted); font-size:.9rem; }
+.untested { border-left:4px solid var(--amber); padding:.5rem .75rem; font-size:.9rem; }
 pre { font:12px/1.55 var(--mono); background:var(--deep); border:1px solid var(--line); padding:11px; overflow:auto; max-height:340px; white-space:pre; margin:0 0 8px; }
 .resources,.checks,.costs,.diff,.steps { list-style:none; padding:0; margin:10px 0; }
 .resources button { display:block; width:100%; text-align:left; background:none; border:0; border-bottom:1px solid var(--line); padding:8px 4px; cursor:pointer; font:inherit; color:inherit; overflow-wrap:anywhere; }

@@ -424,6 +424,7 @@ function outputTab() {
     h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn primary', onclick: () => { download('main.bicepparam', file); toast('Saved main.bicepparam.'); } }, 'Download'),
       h('button', { type: 'button', class: 'btn', onclick: () => copy(file, 'Parameter file') }, 'Copy')),
     h('h3', null, 'Then, in your own terminal'),
+    h('p', { class: 'untested' }, h('strong', null, 'Not test deployed. '), 'These templates compile and pass the linter, but this version has not been deployed to Azure. Try it in a throwaway resource group first, check the result, and delete the group before using it for real work or a client.'),
     h('p', { class: 'note' }, 'Put the file next to main.bicep. Deploying creates billable resources; you sign in with the Azure CLI, never here.'),
     h('pre', null, commands),
     h('button', { type: 'button', class: 'btn', onclick: () => copy(commands, 'Commands') }, 'Copy commands'),

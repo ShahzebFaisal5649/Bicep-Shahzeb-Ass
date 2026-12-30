@@ -24,6 +24,7 @@ ${image ? `<img alt="Topology" src="${esc(image)}">` : ''}
 <h2>Resources</h2>${table(['Name', 'Type', 'API version'], resources.map(r => [r.name, r.type, r.apiVersion]))}
 <h2>main.bicepparam</h2><pre>${esc(parameterFile)}</pre>
 <p>The checks and cost notes are rough guidance, not an audit or a quote. Azure validates the deployment: run what-if first.</p>
+<p><strong>Not test deployed:</strong> these templates compile and pass the linter, but this version has not been deployed to Azure. Do a test deployment before relying on them.</p>
 </body></html>
 `;
 }
